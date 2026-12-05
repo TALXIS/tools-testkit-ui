@@ -9,13 +9,17 @@ namespace TALXIS.TestKit.Selectors.WebClientManagement.Helpers
 {
     internal class DialogHelper
     {
+        // How long a dialog that a click has just opened may take to render in the page.
+        private static readonly TimeSpan InPageDialogTimeout = TimeSpan.FromSeconds(5);
+
         internal static BrowserCommandResult<bool> AssignDialog(Dialogs.AssignTo to, WebClient client, string userOrTeamName = null)
         {
-            return client.Execute(client.GetOptions($"Assign to User or Team Dialog"), driver =>
+            // Not retried: a second attempt would act on a half-filled dialog or on the error dialog and hide the first error
+            // (the steps below wait for what they need).
+            return client.Execute(client.GetNoRetryOptions($"Assign to User or Team Dialog"), driver =>
             {
-                var inlineDialog = SwitchToDialog(client);
-                if (!inlineDialog)
-                    return false;
+                if (!SwitchToDialog(client))
+                    throw new InvalidOperationException("No assign dialog is displayed.");
 
                 if (to == Dialogs.AssignTo.Me)
                 {
@@ -34,8 +38,10 @@ namespace TALXIS.TestKit.Selectors.WebClientManagement.Helpers
 
                     //Pick the User from the list
                     var container = driver.WaitUntilVisible(DialogsElementsLocators.AssignDialogUserTeamLookupResults);
+                    // A result's text starts with the initials of its avatar ("D\n# DynamicsInstaller\n..."); its label
+                    // starts with the name ("# DynamicsInstaller, <business unit>").
                     container.WaitUntil(
-                        c => c.FindElements(By.TagName("li")).FirstOrDefault(r => r.Text.StartsWith(userOrTeamName, StringComparison.OrdinalIgnoreCase)),
+                        c => c.FindElements(By.TagName("li")).FirstOrDefault(r => r.GetAttribute("aria-label")?.StartsWith(userOrTeamName, StringComparison.OrdinalIgnoreCase) == true),
                         successCallback: e => e.Click(true),
                         failureCallback: () => throw new InvalidOperationException($"None {to} found which match with '{userOrTeamName}'"));
                 }
@@ -43,6 +49,13 @@ namespace TALXIS.TestKit.Selectors.WebClientManagement.Helpers
                 //Click Assign
                 driver.ClickWhenAvailable(DialogsElementsLocators.AssignDialogOKButton, TimeSpan.FromSeconds(5),
                     "Unable to click the OK button in the assign dialog");
+
+                // The server can refuse the assignment (for example to a team without a security role): it then shows
+                // an error dialog after the assign dialog closes.
+                driver.WaitUntil(d => !d.HasElement(DialogsElementsLocators.AssignDialogOKButton), TimeSpan.FromSeconds(10));
+                driver.WaitForTransaction();
+                if (driver.TryFindElement(DialogsElementsLocators.ErrorDialog, out var errorDialog))
+                    throw new InvalidOperationException($"The assignment failed: {errorDialog.FindElement(DialogsElementsLocators.ErrorDialogMessage).Text}");
 
                 return true;
             });
@@ -75,25 +88,13 @@ namespace TALXIS.TestKit.Selectors.WebClientManagement.Helpers
             //Passing true clicks the confirm button.  Passing false clicks the Cancel button.
             return client.Execute(client.GetOptions($"Confirm or Cancel Confirmation Dialog"), driver =>
             {
-                var inlineDialog = SwitchToDialog(client);
-                if (inlineDialog)
-                {
-                    //Wait until the buttons are available to click
-                    var dialogFooter = driver.WaitUntilAvailable(DialogsElementsLocators.ConfirmButton);
+                if (!SwitchToDialog(client))
+                    throw new InvalidOperationException("No confirmation dialog is displayed.");
 
-                    if (
-                        !(dialogFooter?.FindElements(DialogsElementsLocators.ConfirmButton).Count >
-                          0)) return true;
-
-                    //Click the Confirm or Cancel button
-                    IWebElement buttonToClick;
-                    if (ClickConfirmButton)
-                        buttonToClick = dialogFooter.FindElement(DialogsElementsLocators.ConfirmButton);
-                    else
-                        buttonToClick = dialogFooter.FindElement(DialogsElementsLocators.CancelButton);
-
-                    buttonToClick.Click();
-                }
+                driver.ClickWhenAvailable(
+                    ClickConfirmButton ? DialogsElementsLocators.ConfirmButton : DialogsElementsLocators.CancelButton,
+                    TimeSpan.FromSeconds(5),
+                    $"The confirmation dialog has no {(ClickConfirmButton ? "confirm" : "cancel")} button.");
 
                 return true;
             });
@@ -117,10 +118,12 @@ namespace TALXIS.TestKit.Selectors.WebClientManagement.Helpers
                     d => { client.Browser.Driver.SwitchTo().Frame(Elements.ElementId[Reference.Frames.DialogFrameId].Replace("[INDEX]", index)); });
                 return true;
             }
-            else
-            {
-                return SwitchToPopup(client);
-            }
+
+            // The current UI renders its dialogs in the page itself: nothing to switch to.
+            if (client.Browser.Driver.WaitUntilAvailable(DialogsElementsLocators.InPageDialog, InPageDialogTimeout) != null)
+                return true;
+
+            return SwitchToPopup(client);
         }
         private static bool SwitchToPopup(WebClient client)
         {
