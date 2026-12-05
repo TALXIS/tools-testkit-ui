@@ -143,9 +143,7 @@ namespace TALXIS.TestKit.Selectors.WebClientManagement.Helpers
                     fieldContainer = entityContext.WaitUntilAvailable(EntityElementsLocators.TextFieldContainer(field));
                     break;
                 case FormContextType.BusinessProcessFlow:
-                    // Initialize the Business Process Flow context
-                    var businessContext = driver.WaitUntilAvailable(BusinessProcessFlowElementsLocators.BusinessProcessFlowFormContext);
-                    fieldContainer = businessContext.WaitUntilAvailable(EntityElementsLocators.TextFieldContainer(field));
+                    fieldContainer = BusinessProcessFlowManager.OpenField(driver, field).Container;
                     break;
                 case FormContextType.Header:
                     // Initialize the Header context
@@ -537,6 +535,14 @@ namespace TALXIS.TestKit.Selectors.WebClientManagement.Helpers
             }
 
             var name = control.Name;
+            var dropdown = FluentDropdownHelper.FindButton(fieldContainer, name);
+            if (dropdown != null)
+            {
+                // Clearing a choice sets "-1": the dropdown's no-value option clears it.
+                FluentDropdownHelper.SelectOption(client.Browser.Driver, dropdown, value == "-1" ? null : value);
+                return;
+            }
+
             var hasStatusCombo = fieldContainer.HasElement(EntityElementsLocators.EntityNewLookOptionsetStatusCombo(name));
 
             if (hasStatusCombo)
@@ -558,7 +564,8 @@ namespace TALXIS.TestKit.Selectors.WebClientManagement.Helpers
 
         private static void SelectOption(WebClient client, ReadOnlyCollection<IWebElement> options, string value)
         {
-            var selectedOption = options.FirstOrDefault(op => op.Text == value || op.GetAttribute("value") == value);
+            var selectedOption = options.FirstOrDefault(op => op.Text == value || op.GetAttribute("value") == value)
+                ?? throw new InvalidOperationException($"No option '{value}' to select.");
             client.ThinkTime(1500);
             selectedOption.Click(true);
             client.ThinkTime(1500);
@@ -578,6 +585,14 @@ namespace TALXIS.TestKit.Selectors.WebClientManagement.Helpers
 
                 IWebElement fieldContainer = null;
                 fieldContainer = ValidateFormContext(client, driver, formContextType, option.Name, fieldContainer);
+
+                var dropdown = FluentDropdownHelper.FindButton(fieldContainer, option.Name);
+                if (dropdown != null)
+                {
+                    FluentDropdownHelper.SetTwoOptionValue(driver, dropdown, option.Value);
+                    driver.WaitForTransaction();
+                    return true;
+                }
 
                 var hasRadio = fieldContainer.HasElement(EntityElementsLocators.EntityBooleanFieldRadioContainer(option.Name));
                 var hasCheckbox = fieldContainer.HasElement(EntityElementsLocators.EntityBooleanFieldCheckbox(option.Name));
@@ -750,16 +765,8 @@ namespace TALXIS.TestKit.Selectors.WebClientManagement.Helpers
             }
             else if (formContextType == FormContextType.BusinessProcessFlow)
             {
-                // Initialize the Business Process Flow context
-                var formContext = driver.WaitUntilAvailable(BusinessProcessFlowElementsLocators.BusinessProcessFlowFormContext);
-                fieldContainer = formContext.WaitUntilAvailable(xpathToInput, $"DateTime Field: '{controlName}' does not exist");
-
-                var strExpanded = fieldContainer.GetAttribute("aria-expanded");
-
-                if (strExpanded == null)
-                {
-                    fieldContainer = formContext.FindElement(EntityElementsLocators.TextFieldContainer(controlName));
-                }
+                // A stage shows its fields only while it is open.
+                fieldContainer = BusinessProcessFlowManager.OpenField(driver, controlName).Container;
             }
             else if (formContextType == FormContextType.Header)
             {
