@@ -16,6 +16,12 @@ namespace TALXIS.TestKit.Selectors.WebClientManagement.Helpers
         private const string LoginUrl = "https://login.microsoftonline.com/";
         private const string FakeLoginUrl = "https://login.microsoftonline.com/fake/login";
 
+        // The cookies that hold the sign-in session; the others cannot sign in without one of them.
+        private static readonly HashSet<string> SessionCookieNames = new HashSet<string> { "ESTSAUTH", "ESTSAUTHPERSISTENT" };
+
+        // The sign-in cookie of 'Stay signed in', which lasts months.
+        private const string PersistentSessionCookieName = "ESTSAUTHPERSISTENT";
+
         static CookieManager()
         {
             UserLoginCookies = new ConcurrentDictionary<string, IEnumerable<Cookie>>();
@@ -75,25 +81,27 @@ namespace TALXIS.TestKit.Selectors.WebClientManagement.Helpers
 
                 var cookies = JsonConvert.DeserializeObject<List<SerializableCookie>>(File.ReadAllText(userCookieFilePath));
 
-                var seleniumCookieList = new List<Cookie>();
+                // The short-lived esctx-* cookies expire within the hour while a persistent sign-in lasts months: with
+                // one, skip the expired cookies. Without one, the saved cookies sign in only while none has expired.
+                var validCookies = cookies
+                    .Where(cookie => cookie.Expiry is null || cookie.Expiry >= currentDateTime)
+                    .ToList();
+                var hasSessionCookie = cookies.Any(cookie => SessionCookieNames.Contains(cookie.Name));
+                var hasPersistentSession = cookies.Any(cookie =>
+                    cookie.Name == PersistentSessionCookieName && cookie.Expiry is not null && cookie.Expiry >= currentDateTime);
 
-                foreach (var cookie in cookies)
+                if (!hasSessionCookie || (validCookies.Count < cookies.Count && !hasPersistentSession))
                 {
-                    var seleniumCookie = new Cookie(cookie.Name, cookie.Value, cookie.Domain, cookie.Path, cookie.Expiry);
+                    UserLoginCookies.TryRemove(userName, out _);
 
-                    if (seleniumCookie.Expiry is not null && seleniumCookie.Expiry < currentDateTime)
-                    {
-                        UserLoginCookies.TryRemove(userName, out _);
+                    File.Delete(userCookieFilePath);
 
-                        File.Delete(userCookieFilePath);
-
-                        return false;
-                    }
-
-                    seleniumCookieList.Add(seleniumCookie);
+                    return false;
                 }
 
-                UserLoginCookies.TryAdd(userName, seleniumCookieList);
+                UserLoginCookies.TryAdd(userName, validCookies
+                    .Select(cookie => new Cookie(cookie.Name, cookie.Value, cookie.Domain, cookie.Path, cookie.Expiry))
+                    .ToList());
 
                 return true;
             }
