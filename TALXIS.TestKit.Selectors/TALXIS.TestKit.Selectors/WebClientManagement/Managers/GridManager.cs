@@ -779,13 +779,21 @@ namespace TALXIS.TestKit.Selectors.WebClientManagement
                                 driver.Perform(action, emptyDiv, null);
                                 break;
                             case Grid.GridType.PowerAppsGridControl:
+                                if (checkRecord)
+                                {
+                                    // Selecting ticks the row's checkbox (its __row_status cell); the link would open it.
+                                    cell.FindElement(By.XPath(".//div[@col-id='__row_status']//label")).Click();
+                                    break;
+                                }
+
+                                // Relative to the row: '//a' would find the first row's link on the page.
                                 try
                                 {
-                                    cell.FindElement(By.XPath("//a[contains(@aria-label,'Read only')]")).Click();
+                                    cell.FindElement(By.XPath(".//a[contains(@aria-label,'Read only')]")).Click();
                                 }
                                 catch
                                 {
-                                    cell.FindElement(By.XPath("//a[contains(@role,'link')]")).Click();
+                                    cell.FindElement(By.XPath(".//a[contains(@role,'link')]")).Click();
                                 }
 
                                 break;
@@ -816,28 +824,15 @@ namespace TALXIS.TestKit.Selectors.WebClientManagement
                 // Read Only Grid Found
                 if (subGridRecordList != null && foundGrid)
                 {
-                    var subGridRecordRows = subGrid.FindElements(EntityElementsLocators.SubGridListCells( subgridName));
-                    if (subGridRecordRows == null)
-                        throw new NoSuchElementException($"No records were found for subgrid {subgridName}");
                     Actions actions = new Actions(driver);
                     actions.MoveToElement(subGrid).Perform();
 
-                    IWebElement gridRow = null;
-                    if (index + 1 < subGridRecordRows.Count)
-                    {
-                        gridRow = subGridRecordRows[index];
-                    }
-                    else
-                    {
-                        var grid = driver.FindElement(By.XPath("//div[@ref='eViewport']"));
-                        actions.DoubleClick(gridRow).Perform();
-                        driver.WaitForTransaction();
-                    }
-                    if (gridRow == null)
+                    // The record rows in the order the subgrid shows them: a row-index also counts the rows of groups.
+                    var subGridRecordRows = EntityManager.GetSubGridDataRows(driver, subgridName);
+                    if (index >= subGridRecordRows.Count)
                         throw new IndexOutOfRangeException($"Subgrid {subgridName} record count: {subGridRecordRows.Count}. Expected: {index + 1}");
 
-
-                    actions.DoubleClick(gridRow).Perform();
+                    actions.DoubleClick(subGridRecordRows[index]).Perform();
                     driver.WaitForTransaction();
                     return true;
                 }

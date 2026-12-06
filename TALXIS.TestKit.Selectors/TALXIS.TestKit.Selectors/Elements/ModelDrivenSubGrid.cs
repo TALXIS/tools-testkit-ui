@@ -37,17 +37,18 @@ namespace TALXIS.TestKit.Selectors
             if (index < 0)
                 throw new NoSuchElementException($"The record {recordId} is not in the '{subGrid}' subgrid.");
 
-            _xrmApp.Entity.SubGrid.HighlightRecord(subGrid, index);
+            // Selected by its row, not by the index: a grid that groups its rows can show them in another order.
+            _xrmApp.Entity.SubGrid.SelectRecord(subGrid, recordId);
         }
 
         /// <inheritdoc/>
         public void SelectRecord(string subGrid, string column, string value)
         {
-            var items = _xrmApp.Entity.SubGrid.GetSubGridItems(subGrid);
-            var item = items.FirstOrDefault(i => i.GetAttribute<string>(column) == value)
+            var row = _xrmApp.Entity.SubGrid.FindRowWithValue(subGrid, column, value)
                 ?? throw new NoSuchElementException($"Could not find record with field '{column}' with value '{value}' in the '{subGrid}' subgrid.");
 
-            _xrmApp.Entity.SubGrid.HighlightRecord(subGrid, items.IndexOf(item));
+            // The row's first cell can be a value (a link to the record) when the grid pins its selection column.
+            _xrmApp.Entity.SubGrid.SelectRecord(subGrid, Guid.Parse(row.GetAttribute("row-id")));
         }
 
         /// <inheritdoc/>
@@ -56,7 +57,7 @@ namespace TALXIS.TestKit.Selectors
 
         /// <inheritdoc/>
         public bool ContainsRecord(string subGrid, string column, string value) =>
-            _xrmApp.Entity.SubGrid.GetSubGridItems(subGrid).Any(item => item.GetAttribute<string>(column) == value);
+            _xrmApp.Entity.SubGrid.FindRowWithValue(subGrid, column, value) != null;
 
         /// <inheritdoc/>
         public long CountRecords(string subGrid) => _xrmApp.Entity.SubGrid.GetTotalRecordCount(subGrid);
