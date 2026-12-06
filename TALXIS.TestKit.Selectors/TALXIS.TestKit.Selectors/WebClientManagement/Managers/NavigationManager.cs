@@ -652,12 +652,13 @@ namespace TALXIS.TestKit.Selectors.WebClientManagement
             });
         }
 
+        // Not retried: the wait below is the retry, and a missing element would be waited for again and again.
         internal string GetAreaText()
         {
-            return Client.Execute<string>(Client.GetOptions("Get Area Text"), driver =>
+            return Client.Execute<string>(Client.GetNoRetryOptions("Get Area Text"), driver =>
             {
                 return driver
-                    .WaitUntilAvailable(By.Id("areaSwitcherContainer"))
+                    .WaitUntilAvailable(By.Id("areaSwitcherContainer"), "No area switcher is shown, so the current area cannot be read.")
                     .Text;
             });
         }
@@ -676,15 +677,16 @@ namespace TALXIS.TestKit.Selectors.WebClientManagement
                 driver.FindElements(By.XPath(AppElements.Xpath[AppReference.Navigation.SubAreaImage].Replace("[LABEL]", subArea.ToXPathLiteral()))).Count > 0);
         }
 
+        // Not retried, like GetAreaText.
         internal string GetGroupText(string groupName)
         {
-            return Client.Execute<string>(Client.GetOptions("Get Group Text"), driver =>
+            return Client.Execute<string>(Client.GetNoRetryOptions("Get Group Text"), driver =>
             {
                 var groupNameWithoutWhitespace = groupName?.Replace(" ", string.Empty);
                 // An h3 in older versions of the unified interface, a span in newer ones.
                 var locator = By.XPath($"//*[@data-id='sitemap-sitemapAreaGroup-{groupNameWithoutWhitespace}']");
 
-                return driver.WaitUntilAvailable(locator).Text;
+                return driver.WaitUntilAvailable(locator, $"No group with the name '{groupName}' is shown in the sitemap.").Text;
             });
         }
 
