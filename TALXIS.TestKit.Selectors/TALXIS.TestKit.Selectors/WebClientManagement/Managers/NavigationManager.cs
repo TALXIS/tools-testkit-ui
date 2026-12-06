@@ -100,25 +100,42 @@ namespace TALXIS.TestKit.Selectors.WebClientManagement
             });
         }
 
-        public BrowserCommandResult<bool> OpenArea(string subarea)
+        public BrowserCommandResult<bool> OpenArea(string area)
         {
-            return Client.Execute(Client.GetOptions("Open Unified Interface Area"), driver =>
+            var result = Client.Execute(Client.GetOptions("Open Unified Interface Area"), driver =>
             {
-                var success = TryOpenArea(subarea);
-                WaitForLoadArea(driver);
+                var success = TryOpenArea(area);
+                if (success)
+                    WaitForLoadArea(driver);
                 return success;
             });
+
+            // Thrown outside the command: a listed menu without the area is the answer, not a failure to retry.
+            if (!result.Value)
+                throw new InvalidOperationException($"No area with the name '{area}' exists.");
+
+            return result;
         }
 
         public Dictionary<string, IWebElement> OpenAreas(string area, int thinkTime = Constants.DefaultThinkTime)
+        {
+            var areas = ListAreas(area);
+            if (!areas.ContainsKey(area))
+                throw new InvalidOperationException($"No area with the name '{area}' exists.");
+
+            return areas;
+        }
+
+        // Opens the area menu and lists its areas, retrying only until the menu lists any.
+        private Dictionary<string, IWebElement> ListAreas(string area)
         {
             return Client.Execute(Client.GetOptions("Open Unified Interface Area"), driver =>
             {
                 //  9.1 ?? 9.0.2 <- inverted order (fallback first) run quickly
                 var areas = OpenMenuFallback(area) ?? OpenMenu();
 
-                if (!areas.ContainsKey(area))
-                    throw new InvalidOperationException($"No area with the name '{area}' exists.");
+                if (areas.Count == 0)
+                    throw new InvalidOperationException("The area menu lists no areas.");
 
                 return areas;
             });
@@ -442,24 +459,26 @@ namespace TALXIS.TestKit.Selectors.WebClientManagement
 
         internal BrowserCommandResult<bool> OpenSubArea(string area, string subarea, int thinkTime = Constants.DefaultThinkTime)
         {
-            return Client.Execute(Client.GetOptions("Open Sub Area"), driver =>
+            var result = Client.Execute(Client.GetOptions("Open Sub Area"), driver =>
             {
-                //If the subarea is already in the left hand nav, click it
-                var success = TryOpenSubArea(driver, subarea);
-                if (!success)
-                {
-                    success = TryOpenArea(area);
-                    if (!success)
-                        throw new InvalidOperationException($"Area with the name '{area}' not found. ");
+                // Open the area first so a sub area of another area is not clicked; an app with a single area shows no area switcher.
+                var hasAreaSwitcher = driver.HasElement(NavigationElementsLocator.SitemapSwitcherButton)
+                    || driver.HasElement(NavigationElementsLocator.SiteMapAreaMoreButton);
+                if (hasAreaSwitcher && !TryOpenArea(area))
+                    return false;
 
-                    success = TryOpenSubArea(driver, subarea);
-                    if (!success)
-                        throw new InvalidOperationException($"No subarea with the name '{subarea}' exists inside of '{area}'.");
-                }
+                if (!TryOpenSubArea(driver, subarea))
+                    throw new InvalidOperationException($"No subarea with the name '{subarea}' exists inside of '{area}'.");
 
                 WaitForLoadArea(driver);
                 return true;
             });
+
+            // Thrown outside the command: a listed menu without the area is the answer, not a failure to retry.
+            if (!result.Value)
+                throw new InvalidOperationException($"No area with the name '{area}' exists.");
+
+            return result;
         }
 
         internal BrowserCommandResult<bool> SelleQuickCreate(string entityName, int thinkTime = Constants.DefaultThinkTime)
@@ -571,7 +590,7 @@ namespace TALXIS.TestKit.Selectors.WebClientManagement
         private bool TryOpenArea(string area)
         {
             area = area.ToLowerString();
-            var areas = OpenAreas(area);
+            var areas = ListAreas(area);
 
             IWebElement menuItem;
             bool found = areas.TryGetValue(area, out menuItem);
@@ -666,15 +685,18 @@ namespace TALXIS.TestKit.Selectors.WebClientManagement
         {
             return Client.Execute<IWebElement>(Client.GetOptions("Get SubArea Element"), driver =>
             {
-                return driver.WaitUntilAvailable(By.XPath($"//img[@title='{subArea}']"));
+                return driver.WaitUntilAvailable(SubAreaLocator(subArea));
             }).Value;
         }
 
         internal bool IsSubAreaVisible(string subArea)
         {
             return Client.Execute<bool>(Client.GetNoRetryOptions("Is SubArea Visible"), driver =>
-                driver.FindElements(By.XPath(AppElements.Xpath[AppReference.Navigation.SubAreaImage].Replace("[LABEL]", subArea.ToXPathLiteral()))).Count > 0);
+                driver.FindElements(SubAreaLocator(subArea)).Count > 0);
         }
+
+        private static By SubAreaLocator(string subArea) =>
+            By.XPath(AppElements.Xpath[AppReference.Navigation.SubAreaImage].Replace("[LABEL]", subArea.ToXPathLiteral()));
 
         internal string GetGroupText(string groupName)
         {
