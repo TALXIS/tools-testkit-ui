@@ -444,18 +444,14 @@ namespace TALXIS.TestKit.Selectors.WebClientManagement
         {
             return Client.Execute(Client.GetOptions("Open Sub Area"), driver =>
             {
-                //If the subarea is already in the left hand nav, click it
-                var success = TryOpenSubArea(driver, subarea);
-                if (!success)
-                {
-                    success = TryOpenArea(area);
-                    if (!success)
-                        throw new InvalidOperationException($"Area with the name '{area}' not found. ");
+                // Open the area first so a sub area of another area is not clicked; an app with a single area shows no area switcher.
+                var hasAreaSwitcher = driver.HasElement(NavigationElementsLocator.SitemapSwitcherButton)
+                    || driver.HasElement(NavigationElementsLocator.SiteMapAreaMoreButton);
+                if (hasAreaSwitcher && !TryOpenArea(area))
+                    throw new InvalidOperationException($"Area with the name '{area}' not found. ");
 
-                    success = TryOpenSubArea(driver, subarea);
-                    if (!success)
-                        throw new InvalidOperationException($"No subarea with the name '{subarea}' exists inside of '{area}'.");
-                }
+                if (!TryOpenSubArea(driver, subarea))
+                    throw new InvalidOperationException($"No subarea with the name '{subarea}' exists inside of '{area}'.");
 
                 WaitForLoadArea(driver);
                 return true;
@@ -666,15 +662,18 @@ namespace TALXIS.TestKit.Selectors.WebClientManagement
         {
             return Client.Execute<IWebElement>(Client.GetOptions("Get SubArea Element"), driver =>
             {
-                return driver.WaitUntilAvailable(By.XPath($"//img[@title='{subArea}']"));
+                return driver.WaitUntilAvailable(SubAreaLocator(subArea));
             }).Value;
         }
 
         internal bool IsSubAreaVisible(string subArea)
         {
             return Client.Execute<bool>(Client.GetNoRetryOptions("Is SubArea Visible"), driver =>
-                driver.FindElements(By.XPath(AppElements.Xpath[AppReference.Navigation.SubAreaImage].Replace("[LABEL]", subArea.ToXPathLiteral()))).Count > 0);
+                driver.FindElements(SubAreaLocator(subArea)).Count > 0);
         }
+
+        private static By SubAreaLocator(string subArea) =>
+            By.XPath(AppElements.Xpath[AppReference.Navigation.SubAreaImage].Replace("[LABEL]", subArea.ToXPathLiteral()));
 
         internal string GetGroupText(string groupName)
         {
